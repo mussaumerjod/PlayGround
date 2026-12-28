@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Blockworld</title>
+  <style>
+    :html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#87c9f5;font-family:Arial,sans-serif}
+    html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#87c9f5;font-family:Arial,sans-serif}
+    canvas{display:block;width:100%;height:100%;image-rendering:auto}
+    #hud{position:fixed;left:0;top:0;width:100%;height:100%;pointer-events:none;color:white;text-shadow:2px 2px 0 #333}
+    #topbar{position:absolute;top:14px;left:50%;transform:translateX(-50%);display:flex;gap:10px;align-items:center;background:rgba(0,0,0,.35);padding:7px 12px;border-radius:6px;font-size:14px}
+    #crosshair{position:absolute;left:50%;top:50%;width:18px;height:18px;transform:translate(-50%,-50%)}
+    #crosshair:before,#crosshair:after{content:"";position:absolute;background:white;box-shadow:1px 1px 0 #333}
+    #crosshair:before{width:18px;height:2px;left:0;top:8px}#crosshair:after{width:2px;height:18px;left:8px;top:0}
+    #hotbar{position:absolute;bottom:20px;left:50%;transform:translateX(-50%);display:flex;gap:4px;padding:4px;background:rgba(0,0,0,.45);border:2px solid rgba(255,255,255,.5)}
+    .slot{position:relative;width:52px;height:52px;background:rgba(190,190,190,.55);border:3px solid #777;box-sizing:border-box}
+    .slot.active{border-color:white;box-shadow:0 0 8px white}.slot span{position:absolute;bottom:-2px;right:3px;font-size:15px}.cubeIcon{position:absolute;width:24px;height:24px;left:11px;top:10px;box-shadow:inset -5px -5px rgba(0,0,0,.18)}
+    #start{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(30,50,60,.35);color:white;z-index:5;pointer-events:auto}
+    #startCard{text-align:center;background:rgba(20,24,28,.92);border:3px solid #aaa;box-shadow:8px 8px 0 rgba(0,0,0,.35);padding:28px 38px;min-width:260px}
+    h1{margin:0 0 8px;font-size:42px;letter-spacing:2px}.tip{color:#ddd;font-size:14px}.key{display:inline-block;background:#777;border:1px solid #bbb;border-bottom-width:3px;padding:2px 7px;margin:2px;border-radius:3px}
+    #start button{margin-top:18px;padding:12px 28px;font-size:17px;font-weight:bold;color:white;background:#5d9e3f;border:3px solid #91ce70;cursor:pointer}
+    #touch{display:none;position:fixed;inset:0;z-index:4;pointer-events:none}#stick{position:absolute;width:120px;height:120px;left:24px;bottom:28px;border-radius:50%;border:2px solid rgba(255,255,255,.45);background:rgba(0,0,0,.12);pointer-events:auto}#knob{position:absolute;width:54px;height:54px;left:33px;top:33px;border-radius:50%;background:rgba(255,255,255,.55)}#jump{position:absolute;right:24px;bottom:30px;width:82px;height:82px;border-radius:50%;border:3px solid rgba(255,255,255,.7);background:rgba(0,0,0,.25);color:white;font-size:19px;font-weight:bold;pointer-events:auto}.action{position:absolute;right:118px;width:58px;height:58px;border-radius:50%;border:2px solid rgba(255,255,255,.7);background:rgba(0,0,0,.25);color:white;pointer-events:auto}#mine{bottom:112px}#place{bottom:42px}
+    @media(pointer:coarse),(max-width:900px){#touch{display:block}.slot{width:44px;height:44px}.cubeIcon{transform:scale(.82);left:8px;top:7px}#topbar{top:8px}}
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="start"><div id="startCard"><h1>BLOCKWORLD</h1><p>A tiny voxel survival game</p><p class="tip"><span class="key">WASD</span> move &nbsp; <span class="key">Mouse</span> look<br><span class="key">LMB</span> mine &nbsp; <span class="key">RMB</span> place &nbsp; <span class="key">Space</span> jump</p><button id="play">Enter World</button></div></div>
+  <div id="hud"><div id="topbar"><span id="coords">X 0 &nbsp; Y 0 &nbsp; Z 0</span><span id="mode">Creative</span></div><div id="crosshair"></div><div id="hotbar"></div></div>
+  <div id="touch"><div id="stick"><div id="knob"></div></div><button id="jump">JUMP</button><button id="mine" class="action">⛏</button><button id="place" class="action">＋</button></div>
+
+<script>
+(()=>{
+'use strict';
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d',{alpha:false});
+let W,H,dpr=1;
+function resize(){dpr=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*dpr;canvas.height=H*dpr;canvas.style.width=W+'px';canvas.style.height=H+'px'}addEventListener('resize',resize);resize();
+const blocks={grass:{top:'#62a83c',side:'#6f8f43',bottom:'#6f8f43',icon:'#62a83c'},dirt:{top:'#805a35',side:'#805a35',bottom:'#805a35',icon:'#805a35'},stone:{top:'#90958f',side:'#777b77',bottom:'#777b77',icon:'#90958f'},wood:{top:'#bd9255',side:'#80633a',bottom:'#80633a',icon:'#80633a'},leaf:{top:'#4d9838',side:'#3d8030',bottom:'#3d8030',icon:'#4d9838'},sand:{top:'#dcca72',side:'#c4b15f',bottom:'#c4b15f',icon:'#dcca72'},brick:{top:'#b55b43',side:'#96503d',bottom:'#96503d',icon:'#b55b43'}};
+const world=new Map(),size=28;
+function key(x,y,z){return x+','+y+','+z}function set(x,y,z,t){world.set(key(x,y,z),t)}
+for(let x=-size;x<=size;x++)for(let z=-size;z<=size;z++){const h=Math.floor(2+Math.sin(x*.35)*1.2+Math.cos(z*.31)*1+Math.sin((x+z)*.19)*.8);for(let y=-2;y<=h;y++)set(x,y,z,y===h?'grass':(y>h-3?'dirt':'stone'))}
+// Lake
+for(let x=-8;x<=-3;x++)for(let z=11;z<=17;z++){if(world.get(key(x,2,z)))world.delete(key(x,2,z));if(world.get(key(x,1,z)))world.delete(key(x,1,z));for(let y=-1;y<=1;y++)set(x,y,z,'sand')}
+// Trees
+function tree(x,z){let base=world.get(key(x,0,z));let h=1;for(let y=-2;y<8;y++)if(world.has(key(x,y,z)))h=y+1;for(let y=h;y<h+4;y++)set(x,y,z,'wood');for(let dy=3;dy<=5;dy++)for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++)if(Math.abs(dx)+Math.abs(dz)+Math.abs(dy-4)<5)set(x+dx,h+dy,z+dz,'leaf')}
+tree(-12,-8);tree(9,-12);tree(14,8);tree(-15,10);tree(5,14);
+// Player
+let player={x:0,y:5,z:10,yaw:0,pitch:-.12,vy:0,onGround:false};
+let yaw=0,pitch=0;const up=[0,1,0];
+const faces=[{n:[0,1,0],c:'top',verts:[[0,1,0],[1,1,0],[1,1,1],[0,1,1]]},{n:[0,-1,0],c:'bottom',verts:[[0,0,1],[1,0,1],[1,0,0],[0,0,0]]},{n:[1,0,0],c:'side',verts:[[1,0,1],[1,1,1],[1,1,0],[1,0,0]]},{n:[-1,0,0],c:'side',verts:[[0,0,0],[0,1,0],[0,1,1],[0,0,1]]},{n:[0,0,1],c:'side',verts:[[0,0,1],[0,1,1],[1,1,1],[1,0,1]]},{n:[0,0,-1],c:'side',verts:[[1,0,0],[1,1,0],[0,1,0],[0,0,0]]}];
+function rot(v){let x=v[0],y=v[1],z=v[2];let cy=Math.cos(yaw),sy=Math.sin(yaw);let cx=Math.cos(pitch),sx=Math.sin(pitch);let x1=x*cy-z*sy,z1=x*sy+z*cy;let y1=y*cx-z1*sx,z2=y*sx+z1*cx;return[x1,y1,z2]}
+function project(v){let r=rot(v);if(r[2]<=.1)return null;let f=W*.9;return{sx:W/2+r[0]/r[2]*f,sy:H/2-r[1]/r[2]*f,d:r[2]}}
+function shadeHex(hex,amount){let n=parseInt(hex.slice(1),16),r=n>>16,g=n>>8&255,b=n&255;let f=amount<0?1+amount:1+amount*.25;return'#'+(0x1000000+Math.round(r*f)*0x10000+Math.round(g*f)*0x100+Math.round(b*f)).toString(16).slice(1)}
+let skyGrad;
+function render(){ctx.setTransform(dpr,0,0,dpr,0,0);ctx.fillStyle='#87c9f5';ctx.fillRect(0,0,W,H);ctx.fillStyle='#fff';ctx.globalAlpha=.85;ctx.beginPath();ctx.arc(W*.78,H*.15,28,0,Math.PI*2);ctx.fill();ctx.globalAlpha=1;
+ const tris=[];
+ const near=-.1,dist=18;
+ for(let [k,t]of world){let p=k.split(',').map(Number),dx=p[0]-player.x,dy=p[1]-player.y,dz=p[2]-player.z;if(dx*dx+dy*dy+dz*dz>dist*dist)continue;
+  for(let fi=0;fi<faces.length;fi++){let f=faces[fi],nx=p[0]+f.n[0],ny=p[1]+f.n[1],nz=p[2]+f.n[2];if(world.has(key(nx,ny,nz)))continue;let pts=f.verts.map(v=>project([p[0]+v[0]-player.x,p[1]+v[1]-player.y,p[2]+v[2]-player.z]));if(pts.some(q=>!q))continue;let avg=pts.reduce((a,q)=>a+q.d,0)/4;if(avg<.12||avg>dist)continue;let cross=(pts[1].sx-pts[0].sx)*(pts[2].sy-pts[0].sy)-(pts[1].sy-pts[0].sy)*(pts[2].sx-pts[0].sx);if(cross<=0)continue;let col=blocks[t][f.c];let light=.72+.28*Math.max(0,f.n[1]*.7-f.n[0]*.25-f.n[2]*.15);tris.push({pts,avg,col:shadeHex(col,light-1),fi,dist:avg})}
+ }
+ tris.sort((a,b)=>b.avg-a.avg);for(let t of tris){ctx.beginPath();ctx.moveTo(t.pts[0].sx,t.pts[0].sy);for(let i=1;i<t.pts.length;i++)ctx.lineTo(t.pts[i].sx,t.pts[i].sy);ctx.closePath();ctx.fillStyle=t.col;ctx.fill();}
+ // Target outline
+ let hit=raycast();if(hit){let p=[hit.x-player.x,hit.y-player.y,hit.z-player.z];ctx.strokeStyle='rgba(255,255,255,.55)';ctx.lineWidth=2;ctx.beginPath();let first=true;for(let e of [[0,0,0],[1,0,0],[1,1,0],[0,1,0],[0,0,0],[0,0,1],[1,0,1],[1,1,1],[0,1,1],[0,0,1],[0,0,1],[0,0,0],[1,0,0],[1,0,1],[1,1,1],[1,1,0],[0,1,0],[0,1,1],[0,1,1]]){let q=project([p[0]+e[0],p[1]+e[1],p[2]+e[2]]);if(!q)continue;if(first){ctx.moveTo(q.sx,q.sy);first=false}else ctx.lineTo(q.sx,q.sy)}ctx.stroke()}
+}
+function raycast(){let ox=player.x,oy=player.y,oz=player.z;let dx=-Math.sin(yaw)*Math.cos(pitch),dy=Math.sin(pitch),dz=-Math.cos(yaw)*Math.cos(pitch);let px=Math.floor(ox),py=Math.floor(oy),pz=Math.floor(oz);let sx=dx>=0?1:-1,sy=dy>=0?1:-1,sz=dz>=0?1:-1;let tx=dx==0?1e9:Math.abs(((dx>=0?px+1:px)-ox)/dx),ty=dy==0?1e9:Math.abs(((dy>=0?py+1:py)-oy)/dy),tz=dz==0?1e9:Math.abs(((dz>=0?pz+1:pz)-oz)/dz),dx1=dx==0?1e9:Math.abs(sx/dx),dy1=dy==0?1e9:Math.abs(sy/dy),dz1=dz==0?1e9:Math.abs(sz/dz),t=0,nx=0,ny=0,nz=0;for(let i=0;i<100;i++){let x=px-nx*sx,y=py-nx*sy,z=pz-nx*sz;if(world.has(key(px,py,pz)))return{x:px,y:py,z:pz,nx,ny:nz,nz};if(tx<ty&&tx<tz){tx+=dx1;px+=sx;nx=sx;ny=0;nz=0}else if(ty<tz){ty+=dy1;py+=sy;nx=0;ny=sy;nz=0}else{tz+=dz1;pz+=sz;nx=0;ny=0;nz=sz}}
+}
+const keys={};addEventListener('keydown',e=>{keys[e.code]=true;if(e.code.startsWith('Digit'))selectBlock(+e.code.slice(5)-1)});addEventListener('keyup',e=>keys[e.code]=false);
+canvas.addEventListener('mousedown',e=>{if(document.pointerLockElement!==canvas)return;if(e.button===0)mine();if(e.button===2)place()});canvas.addEventListener('contextmenu',e=>e.preventDefault());
+addEventListener('mousemove',e=>{if(document.pointerLockElement===canvas){yaw-=e.movementX*.0022;pitch-=e.movementY*.0022;pitch=Math.max(-1.5,Math.min(1.5,pitch))}});
+let hot=['grass','dirt','stone','wood','leaf','sand','brick'],selected=0;
+function hotbar(){document.getElementById('hotbar').innerHTML=hot.map((b,i)=>`<div class="slot ${i===selected?'active':''}"><div class="cubeIcon" style="background:${blocks[b].icon}"></div><span>${i+1}</span></div>`).join('')}function selectBlock(i){if(i>=0&&i<hot.length){selected=i;hotbar()}}hotbar();
+function mine(){let h=raycast();if(h&&h.y>-2)world.delete(key(h.x,h.y,h.z))}function place(){let h=raycast();if(h){let x=h.x-h.nx,y=h.y-h.ny,z=h.z-h.nz;if(!world.has(key(x,y,z))&&Math.abs(x-player.x)>1.2&&Math.abs(z-player.z)>1.2)world.set(key(x,y,z),hot[selected])}}
+function solid(x,y,z){return world.has(key(Math.floor(x),Math.floor(y),Math.floor(z)))}
+let last=performance.now();function update(now){let dt=Math.min(.033,(now-last)/1000);last=now;
+ yaw=player.yaw||yaw;
+ let forward=(keys.KeyW?1:0)-(keys.KeyS?1:0),strafe=(keys.KeyD?1:0)-(keys.KeyA?1:0);let len=Math.hypot(forward,strafe)||1,spd=keys.ShiftLeft?6.5:4.2;forward/=len;strafe/=len;
+ let dx=(-Math.sin(yaw)*forward+Math.cos(yaw)*strafe)*spd*dt,dz=(-Math.cos(yaw)*forward-Math.sin(yaw)*strafe)*spd*dt;
+ if(!solid(player.x+dx,player.y-1.5,player.z))player.x+=dx;if(!solid(player.x,player.y-1.5,player.z+dz))player.z+=dz;
+ player.vy-=16*dt;if(!solid(player.x,player.y-1.5+player.vy*dt,player.z)){player.y+=player.vy*dt}else{player.vy=0;player.onGround=true;while(solid(player.x,player.y-1.5,player.z))player.y+=.01}
+ if(keys.Space&&player.onGround){player.vy=7.2;player.onGround=false}
+ document.getElementById('coords').innerHTML=`X ${Math.floor(player.x)} &nbsp; Y ${Math.floor(player.y)} &nbsp; Z ${Math.floor(player.z)}`;render();requestAnimationFrame(update)}
+function pointerdown(){document.getElementById('start').style.display='none';if(canvas.requestPointerLock)canvas.requestPointerLock().catch(()=>{})}document.getElementById('play').addEventListener('click',pointerdown);
+// Touch controls
+let touchMove={x:0,y:0},stickTouch=null,lookTouch=null;
+const stick=document.getElementById('stick'),knob=document.getElementById('knob');stick.addEventListener('pointerdown',e=>{stickTouch=e.pointerId;stick.setPointerCapture(e.pointerId)});stick.addEventListener('pointermove',e=>{if(e.pointerId!==stickTouch)return;let r=stick.getBoundingClientRect(),x=e.clientX-(r.left+r.width/2),y=e.clientY-(r.top+r.height/2),l=Math.hypot(x,y),m=42;if(l>m){x=x/l*m;y=y/l*m}knob.style.transform=`translate(${x}px,${y}px)`;touchMove.x=x/m;touchMove.y=y/m});stick.addEventListener('pointerup',()=>{stickTouch=null;touchMove.x=touchMove.y=0;knob.style.transform=''});
+canvas.addEventListener('pointerdown',e=>{if(matchMedia('(pointer:coarse)').matches){lookTouch=e.pointerId;lastLX=e.clientX;lastLY=e.clientY}});canvas.addEventListener('pointermove',e=>{if(e.pointerId===lookTouch){yaw-= (e.clientX-lastLX)*.006;pitch-= (e.clientY-lastLY)*.006;pitch=Math.max(-1.5,Math.min(1.5,pitch));lastLX=e.clientX;lastLY=e.clientY}});canvas.addEventListener('pointerup',()=>lookTouch=null);
+document.getElementById('jump').addEventListener('pointerdown',()=>{if(player.onGround){player.vy=7.2;player.onGround=false}});document.getElementById('mine').addEventListener('pointerdown',mine);document.getElementById('place').addEventListener('pointerdown',place);
+// Merge touch movement and keyboard
+let origUpdate=update;update=origUpdate;
+requestAnimationFrame(update);
+})();
+</script>
+</body>
+</html>
